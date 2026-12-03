@@ -14,7 +14,7 @@ function AlbumSpread({ leftPhoto, rightPhoto, leftPageNumber, rightPageNumber })
         {leftPhoto ? (
           <>
             <img src={photoUrl(leftPhoto)} alt={leftPhoto.caption || "Album page"} />
-            <p>{leftPhoto.caption || "A moment worth keeping."}</p>
+            {leftPhoto.caption && <p>{leftPhoto.caption}</p>}
             <span className="page-number">{leftPageNumber}</span>
           </>
         ) : (
@@ -26,7 +26,7 @@ function AlbumSpread({ leftPhoto, rightPhoto, leftPageNumber, rightPageNumber })
         {rightPhoto ? (
           <>
             <img src={photoUrl(rightPhoto)} alt={rightPhoto.caption || "Album page"} />
-            <p>{rightPhoto.caption || "A moment worth keeping."}</p>
+            {rightPhoto.caption && <p>{rightPhoto.caption}</p>}
             {rightPageNumber && (
               <span className="page-number">{rightPageNumber}</span>
             )}
