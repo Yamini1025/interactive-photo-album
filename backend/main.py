@@ -151,6 +151,54 @@ def get_album_photos(album_id: int):
     return photos
 
 
+def delete_upload_file(filename: str) -> None:
+    """Remove an uploaded image from disk. Missing files are ignored."""
+    (UPLOAD_DIR / Path(filename).name).unlink(missing_ok=True)
+
+
+@app.delete("/albums/{album_id}")
+def delete_album(album_id: int):
+    if not album_exists(album_id):
+        raise HTTPException(status_code=404, detail="Album not found")
+
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute("SELECT filename FROM photos WHERE album_id = ?", (album_id,))
+    filenames = [row[0] for row in cursor.fetchall()]
+
+    cursor.execute("DELETE FROM photos WHERE album_id = ?", (album_id,))
+    cursor.execute("DELETE FROM albums WHERE id = ?", (album_id,))
+    connection.commit()
+    connection.close()
+
+    for filename in filenames:
+        delete_upload_file(filename)
+
+    return {"ok": True, "deleted_photos": len(filenames)}
+
+
+@app.delete("/albums/{album_id}/photos/{photo_id}")
+def delete_album_photo(album_id: int, photo_id: int):
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute(
+        "SELECT filename FROM photos WHERE id = ? AND album_id = ?",
+        (photo_id, album_id),
+    )
+    row = cursor.fetchone()
+
+    if row is None:
+        connection.close()
+        raise HTTPException(status_code=404, detail="Photo not found")
+
+    cursor.execute("DELETE FROM photos WHERE id = ?", (photo_id,))
+    connection.commit()
+    connection.close()
+
+    delete_upload_file(row[0])
+    return {"ok": True}
+
+
 async def save_photo(album_id: int, file: UploadFile, caption: str):
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(
