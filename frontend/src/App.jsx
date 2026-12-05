@@ -7,12 +7,28 @@ function photoUrl(photo) {
   return `${API_URL}/uploads/${photo.filename}`;
 }
 
-function AlbumSpread({ leftPhoto, rightPhoto, leftPageNumber, rightPageNumber }) {
+function AlbumSpread({
+  leftPhoto,
+  rightPhoto,
+  leftPageNumber,
+  rightPageNumber,
+  onDeletePhoto,
+}) {
   return (
     <div className="spread-pages">
       <div className="spread-page left-spread-page">
         {leftPhoto ? (
           <>
+            {onDeletePhoto && (
+              <button
+                type="button"
+                className="page-delete-button left"
+                onClick={() => onDeletePhoto(leftPhoto, leftPageNumber)}
+                title="Delete this page (e.g. to change the photo or caption)"
+              >
+                ✕ Delete page
+              </button>
+            )}
             <img src={photoUrl(leftPhoto)} alt={leftPhoto.caption || "Album page"} />
             {leftPhoto.caption && <p>{leftPhoto.caption}</p>}
             <span className="page-number">{leftPageNumber}</span>
@@ -25,6 +41,16 @@ function AlbumSpread({ leftPhoto, rightPhoto, leftPageNumber, rightPageNumber })
       <div className="spread-page right-spread-page">
         {rightPhoto ? (
           <>
+            {onDeletePhoto && (
+              <button
+                type="button"
+                className="page-delete-button right"
+                onClick={() => onDeletePhoto(rightPhoto, rightPageNumber)}
+                title="Delete this page (e.g. to change the photo or caption)"
+              >
+                ✕ Delete page
+              </button>
+            )}
             <img src={photoUrl(rightPhoto)} alt={rightPhoto.caption || "Album page"} />
             {rightPhoto.caption && <p>{rightPhoto.caption}</p>}
             {rightPageNumber && (
@@ -36,6 +62,17 @@ function AlbumSpread({ leftPhoto, rightPhoto, leftPageNumber, rightPageNumber })
         )}
       </div>
     </div>
+  );
+}
+
+function TurningFace({ photo, pageNumber }) {
+  if (!photo) return null;
+  return (
+    <>
+      <img src={photoUrl(photo)} alt={photo.caption || "Album page"} />
+      {photo.caption && <p>{photo.caption}</p>}
+      {pageNumber && <span className="page-number">{pageNumber}</span>}
+    </>
   );
 }
 
@@ -174,7 +211,7 @@ function App() {
       photo_count: updatedPhotos.length,
       cover_url: album.cover_url || data.url,
     }));
-    setCurrentSpreadIndex(Math.floor((updatedPhotos.length - 1) / 2));
+    setCurrentSpreadIndex(0);
     setReaderMode("pages");
     setSelectedFile(null);
     setCaption("");
@@ -183,6 +220,61 @@ function App() {
 
     const fileInput = document.querySelector("#album-photo-input");
     if (fileInput) fileInput.value = "";
+  }
+
+  async function deleteAlbum(album) {
+    const ok = window.confirm(
+      `Delete "${album.title}" and all of its photos? This can't be undone.`,
+    );
+    if (!ok) return;
+
+    try {
+      const response = await fetch(`${API_URL}/albums/${album.id}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.detail || "Could not delete this album.");
+      }
+
+      setAlbums((current) => current.filter((a) => a.id !== album.id));
+
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  async function deletePhoto(photo, pageNumber) {
+    if (isFlipping || !selectedAlbum) return;
+
+    const ok = window.confirm(
+      `Delete page ${pageNumber}? You can add a new photo or caption afterwards.`,
+    );
+    if (!ok) return;
+
+    try {
+      const response = await fetch(
+        `${API_URL}/albums/${selectedAlbum.id}/photos/${photo.id}`,
+        { method: "DELETE" },
+      );
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.detail || "Could not delete this page.");
+      }
+
+      const updatedPhotos = await fetchAlbumPhotos(selectedAlbum.id);
+      const updatedAlbums = await fetchAlbums();
+      const freshAlbum = updatedAlbums.find((a) => a.id === selectedAlbum.id);
+      if (freshAlbum) setSelectedAlbum(freshAlbum);
+
+      const lastSpread = Math.max(Math.ceil(updatedPhotos.length / 2) - 1, 0);
+      setCurrentSpreadIndex((index) => Math.min(index, lastSpread));
+      setMessage("Page deleted. Use “Add photos” to add a replacement.");
+    } catch (error) {
+      setMessage(error.message);
+    }
   }
 
   function getSpread(index) {
@@ -198,29 +290,19 @@ function App() {
   }
 
   function turnSpread(direction) {
-    if (isFlipping || albumPhotos.length === 0) return;
+    if (isFlipping) return;
 
-    const totalSpreads = Math.ceil(albumPhotos.length / 2);
-    const nextSpreadIndex = currentSpreadIndex + direction;
-
-    if (nextSpreadIndex < 0 || nextSpreadIndex >= totalSpreads) return;
+    const nextIndex = currentSpreadIndex + direction;
+    if (nextIndex < 0 || nextIndex >= totalSpreads) return;
 
     setTurningSpread({
       front: getSpread(currentSpreadIndex),
-      back: getSpread(nextSpreadIndex),
+      back: getSpread(nextIndex),
+      targetIndex: nextIndex,
     });
-    setFlipDirection(direction > 0 ? "next" : "previous");
+
+    setFlipDirection(direction === 1 ? "next" : "previous");
     setIsFlipping(true);
-
-    window.setTimeout(() => {
-      setCurrentSpreadIndex(nextSpreadIndex);
-    }, 330);
-
-    window.setTimeout(() => {
-      setIsFlipping(false);
-      setFlipDirection("");
-      setTurningSpread(null);
-    }, 720);
   }
 
   function openAlbumPages() {
@@ -229,9 +311,10 @@ function App() {
     setIsOpeningAlbum(true);
 
     window.setTimeout(() => {
+      setCurrentSpreadIndex(0);
       setReaderMode("pages");
       setIsOpeningAlbum(false);
-    }, 720);
+    }, 900);
   }
 
   useEffect(() => {
@@ -269,12 +352,20 @@ function App() {
             <span>{albumPhotos.length} photos</span>
           </div>
 
-          <button
-            className="primary-button small-button"
-            onClick={() => setShowUploadPanel((visible) => !visible)}
-          >
-            + Add photos
-          </button>
+          <div className="reader-header-actions">
+            <button
+              className="danger-button"
+              onClick={() => deleteAlbum(selectedAlbum)}
+            >
+              Delete album
+            </button>
+            <button
+              className="primary-button small-button"
+              onClick={() => setShowUploadPanel((visible) => !visible)}
+            >
+              + Add photos
+            </button>
+          </div>
         </header>
 
         {showUploadPanel && (
@@ -306,21 +397,24 @@ function App() {
         <main className="reader-main">
           {readerMode === "cover" ? (
             <>
-              <div className="album-cover-stage">
-                <div
-                    className={`reader-cover ${isOpeningAlbum ? "is-opening" : ""}`}
-                  style={
-                    selectedAlbum.cover_url
-                      ? { backgroundImage: `url(${selectedAlbum.cover_url})` }
-                      : undefined
-                  }
-                >
-                  <div className="reader-cover-shade" />
-                  <div className="reader-cover-copy">
-                    <span>INTERACTIVE PHOTO ALBUM</span>
-                    <h2>{selectedAlbum.title}</h2>
-                    <p>{selectedAlbum.description || "A collection of photos."}</p>
-                    <small>{albumPhotos.length} photos</small>
+              <div className="interactive-book-stage">
+                <div className={`interactive-book ${isOpeningAlbum ? "is-opening" : ""}`}>
+                  <div className="book-interior">
+                    <AlbumSpread
+                      {...getSpread(0)}
+                      leftPageNumber={1}
+                      rightPageNumber={2}
+                    />
+                  </div>
+
+                  <div className={`reader-cover ${isOpeningAlbum ? "is-opening" : ""}`}>
+                    <div className="reader-cover-shade" />
+                    <div className="reader-cover-copy">
+                      <span>INTERACTIVE PHOTO ALBUM</span>
+                      <h2>{selectedAlbum.title}</h2>
+                      <p>{selectedAlbum.description || "A collection of photos."}</p>
+                      <small>{albumPhotos.length} photos</small>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -333,6 +427,7 @@ function App() {
                 >
                   Open album →
                 </button>
+
                 <button
                   className="secondary-button"
                   onClick={() => setShowUploadPanel(true)}
@@ -381,38 +476,75 @@ function App() {
               </div>
 
               <div className="spread-stage">
-                <div className={`spread-book ${isFlipping ? "spread-hidden" : ""}`}>
+                <div className="spread-book">
                   <AlbumSpread
-                    leftPhoto={currentSpread.leftPhoto}
-                    rightPhoto={currentSpread.rightPhoto}
-                    leftPageNumber={currentSpread.leftPageNumber}
-                    rightPageNumber={currentSpread.rightPageNumber}
+                    leftPhoto={
+                      isFlipping && flipDirection === "previous"
+                        ? turningSpread?.back.leftPhoto
+                        : currentSpread.leftPhoto
+                    }
+                    rightPhoto={
+                      isFlipping && flipDirection === "next"
+                        ? turningSpread?.back.rightPhoto
+                        : currentSpread.rightPhoto
+                    }
+                    leftPageNumber={
+                      isFlipping && flipDirection === "previous"
+                        ? turningSpread?.back.leftPageNumber
+                        : currentSpread.leftPageNumber
+                    }
+                    rightPageNumber={
+                      isFlipping && flipDirection === "next"
+                        ? turningSpread?.back.rightPageNumber
+                        : currentSpread.rightPageNumber
+                    }
+                    onDeletePhoto={isFlipping ? undefined : deletePhoto}
                   />
                   <div className="spread-spine" />
+
+                  {isFlipping && turningSpread && (
+                    <div
+                      className={`turning-page ${flipDirection}`}
+                      onAnimationEnd={(event) => {
+                        if (event.target !== event.currentTarget) return;
+                        setCurrentSpreadIndex(turningSpread.targetIndex);
+                        setIsFlipping(false);
+                        setTurningSpread(null);
+                      }}
+                    >
+                      <div className="turning-page-front">
+                        <TurningFace
+                          photo={
+                            flipDirection === "next"
+                              ? turningSpread.front.rightPhoto
+                              : turningSpread.front.leftPhoto
+                          }
+                          pageNumber={
+                            flipDirection === "next"
+                              ? turningSpread.front.rightPageNumber
+                              : turningSpread.front.leftPageNumber
+                          }
+                        />
+                      </div>
+
+                      <div className="turning-page-back">
+                        <TurningFace
+                          photo={
+                            flipDirection === "next"
+                              ? turningSpread.back.leftPhoto
+                              : turningSpread.back.rightPhoto
+                          }
+                          pageNumber={
+                            flipDirection === "next"
+                              ? turningSpread.back.leftPageNumber
+                              : turningSpread.back.rightPageNumber
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
-
-                {isFlipping && turningSpread && (
-                  <div className={`turning-spread ${flipDirection}`}>
-                    <div className="spread-face spread-front">
-                      <AlbumSpread
-                        leftPhoto={turningSpread.front.leftPhoto}
-                        rightPhoto={turningSpread.front.rightPhoto}
-                        leftPageNumber={turningSpread.front.leftPageNumber}
-                        rightPageNumber={turningSpread.front.rightPageNumber}
-                      />
-                    </div>
-                    <div className="spread-face spread-back">
-                      <AlbumSpread
-                        leftPhoto={turningSpread.back.leftPhoto}
-                        rightPhoto={turningSpread.back.rightPhoto}
-                        leftPageNumber={turningSpread.back.leftPageNumber}
-                        rightPageNumber={turningSpread.back.rightPageNumber}
-                      />
-                    </div>
-                  </div>
-                )}
               </div>
-
               <p className="reader-hint">
                 Use the arrows or ← and → to flip through the album
               </p>
@@ -499,20 +631,31 @@ function App() {
         ) : (
           <div className="album-grid">
             {albums.map((album, index) => (
-              <button className={`album-card album-card-${index % 3}`} key={album.id} onClick={() => openAlbum(album)}>
-                <div className="album-cover">
-                  {album.cover_url ? <img src={album.cover_url} alt="" /> : <div className="blank-cover">♡</div>}
-                  <div className="cover-shade" />
-                  <div className="cover-copy">
-                    <span className="cover-label">PHOTO ALBUM</span>
-                    <strong>{album.title}</strong>
-                    <small>{album.photo_count} photos</small>
+              <div className={`album-card-wrap album-card-${index % 3}`} key={album.id}>
+                <button className="album-card" onClick={() => openAlbum(album)}>
+                  <div className="album-cover">
+                    {album.cover_url ? <img src={album.cover_url} alt="" /> : <div className="blank-cover">♡</div>}
+                    <div className="cover-shade" />
+                    <div className="cover-copy">
+                      <span className="cover-label">PHOTO ALBUM</span>
+                      <strong>{album.title}</strong>
+                      <small>{album.photo_count} photos</small>
+                    </div>
                   </div>
-                </div>
-                <span className="album-card-footer">
-                  Open album <span>→</span>
-                </span>
-              </button>
+                  <span className="album-card-footer">
+                    Open album <span>→</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="album-delete-button"
+                  onClick={() => deleteAlbum(album)}
+                  aria-label={`Delete ${album.title}`}
+                  title="Delete album"
+                >
+                  ✕
+                </button>
+              </div>
             ))}
           </div>
         )}
