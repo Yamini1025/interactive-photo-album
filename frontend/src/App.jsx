@@ -1,12 +1,25 @@
+// App.jsx
+// The whole front end of the photo album lives in this file. It has two screens:
+//   1. the "shelf", where every album is shown as a card, and
+//   2. the "reader", where one album is opened like a real book (cover first,
+//      then two-page spreads that can be flipped forwards and backwards).
+// All data comes from the FastAPI backend through fetch() calls.
+
 import { useEffect, useState } from "react";
 import "./App.css";
 
+// Address of the FastAPI backend.
 const API_URL = "http://127.0.0.1:8000";
 
+// Builds the full image address for a photo row returned by the backend.
 function photoUrl(photo) {
   return `${API_URL}/uploads/${photo.filename}`;
 }
 
+// Draws one open two-page spread: a left page and a right page.
+//   - leftPhoto / rightPhoto: photo objects, or null when that page is empty
+//   - leftPageNumber / rightPageNumber: the numbers printed in the page corners
+//   - onDeletePhoto: optional; when given, each filled page gets a "Delete page" button
 function AlbumSpread({
   leftPhoto,
   rightPhoto,
@@ -16,6 +29,7 @@ function AlbumSpread({
 }) {
   return (
     <div className="spread-pages">
+      {/* Left-hand page */}
       <div className="spread-page left-spread-page">
         {leftPhoto ? (
           <>
@@ -38,6 +52,7 @@ function AlbumSpread({
         )}
       </div>
 
+      {/* Right-hand page */}
       <div className="spread-page right-spread-page">
         {rightPhoto ? (
           <>
@@ -65,6 +80,8 @@ function AlbumSpread({
   );
 }
 
+// One side of the page that is currently flipping.
+// Renders nothing when that side has no photo.
 function TurningFace({ photo, pageNumber }) {
   if (!photo) return null;
   return (
@@ -76,7 +93,12 @@ function TurningFace({ photo, pageNumber }) {
   );
 }
 
+// Root component: owns all state and decides which screen to show.
 function App() {
+  // screen: "shelf" or "reader".  albums: every album on the shelf.
+  // selectedAlbum / albumPhotos: the album being read and its photos (ordered by id).
+  // readerMode: "cover" (closed book) or "pages" (open book).
+  // currentSpreadIndex: which two-page spread is showing (0 = pages 1-2).
   const [screen, setScreen] = useState("shelf");
   const [albums, setAlbums] = useState([]);
   const [selectedAlbum, setSelectedAlbum] = useState(null);
@@ -85,17 +107,25 @@ function App() {
   const [currentSpreadIndex, setCurrentSpreadIndex] = useState(0);
   const [isCreatingAlbum, setIsCreatingAlbum] = useState(false);
   const [showUploadPanel, setShowUploadPanel] = useState(false);
+  // ---- Page-flip animation state ----
+  // isFlipping: true while a page is turning (buttons are locked meanwhile).
+  // flipDirection: "next" or "previous".
+  // turningSpread: snapshot of the spread we are leaving (front) and the one we are
+  // heading to (back), so the moving page can show both faces.
+  // isOpeningAlbum: true during the cover-opening animation.  message: status/error text.
   const [isFlipping, setIsFlipping] = useState(false);
   const [flipDirection, setFlipDirection] = useState("");
   const [turningSpread, setTurningSpread] = useState(null);
   const [isOpeningAlbum, setIsOpeningAlbum] = useState(false);
   const [message, setMessage] = useState("");
 
+  // ---- Form inputs (new album form and photo upload form) ----
   const [newAlbumTitle, setNewAlbumTitle] = useState("");
   const [newAlbumDescription, setNewAlbumDescription] = useState("");
   const [selectedFile, setSelectedFile] = useState(null);
   const [caption, setCaption] = useState("");
 
+  // Loads every album (with photo count and cover) and stores it in state.
   async function fetchAlbums() {
     const response = await fetch(`${API_URL}/albums`);
     const data = await response.json();
@@ -103,6 +133,8 @@ function App() {
     return data;
   }
 
+  // Loads the photos of one album. Throws if the server answers with an error so the
+  // caller can show the message.
   async function fetchAlbumPhotos(albumId) {
     const response = await fetch(`${API_URL}/albums/${albumId}/photos`);
     const data = await response.json();
@@ -115,12 +147,15 @@ function App() {
     return data;
   }
 
+  // Runs once on page load to fill the shelf.
   useEffect(() => {
     fetchAlbums().catch(() => {
       setMessage("Could not connect to the backend.");
     });
   }, []);
 
+  // Opens an album from the shelf: load its photos first, then switch to the reader
+  // screen showing the closed cover.
   async function openAlbum(album) {
     try {
       const photos = await fetchAlbumPhotos(album.id);
@@ -134,6 +169,7 @@ function App() {
     }
   }
 
+  // Returns to the shelf and resets every piece of reader state.
   function goToShelf() {
     setScreen("shelf");
     setSelectedAlbum(null);
@@ -144,11 +180,14 @@ function App() {
     setMessage("");
   }
 
+  // Remembers the image the user picked in the upload form.
   function handleFileChange(event) {
     const file = event.target.files[0];
     if (file) setSelectedFile(file);
   }
 
+  // Sends the new album form to the backend. On success the new (empty) album is added
+  // to the top of the shelf and opened straight away.
   async function createAlbum(event) {
     event.preventDefault();
     if (!newAlbumTitle.trim()) return;
@@ -180,6 +219,8 @@ function App() {
     setScreen("reader");
   }
 
+  // Uploads the chosen image plus caption to the current album using multipart form data,
+  // then reloads photos/albums and jumps to the first spread.
   async function uploadPhoto(event) {
     event.preventDefault();
 
@@ -216,12 +257,13 @@ function App() {
     setSelectedFile(null);
     setCaption("");
     setShowUploadPanel(false);
-    setMessage("Photo added to this album.");
 
     const fileInput = document.querySelector("#album-photo-input");
     if (fileInput) fileInput.value = "";
   }
 
+  // Deletes a whole album after the user confirms. The backend also removes its photos.
+  // If we are inside that album, we go back to the shelf.
   async function deleteAlbum(album) {
     const ok = window.confirm(
       `Delete "${album.title}" and all of its photos? This can't be undone.`,
@@ -239,12 +281,16 @@ function App() {
       }
 
       setAlbums((current) => current.filter((a) => a.id !== album.id));
+      if (selectedAlbum?.id === album.id) goToShelf();
 
     } catch (error) {
       setMessage(error.message);
     }
   }
 
+  // Deletes a single page (photo) after confirmation. Afterwards we reload the data and
+  // make sure the current spread index still exists (deleting can shrink the album).
+  // To change a picture or caption, delete the page and add a corrected photo.
   async function deletePhoto(photo, pageNumber) {
     if (isFlipping || !selectedAlbum) return;
 
@@ -277,6 +323,8 @@ function App() {
     }
   }
 
+  // Works out which photos belong to a spread. Spread 0 = photos 0 and 1 (pages 1-2),
+  // spread 1 = photos 2 and 3, and so on. The right page can be empty on odd counts.
   function getSpread(index) {
     const leftIndex = index * 2;
     const rightIndex = leftIndex + 1;
@@ -289,6 +337,9 @@ function App() {
     };
   }
 
+  // Starts a page flip. direction is +1 (next) or -1 (previous).
+  // We only record the front/back faces here; the CSS animation does the movement and
+  // onAnimationEnd (further down) commits the new spread index when it finishes.
   function turnSpread(direction) {
     if (isFlipping) return;
 
@@ -305,6 +356,7 @@ function App() {
     setIsFlipping(true);
   }
 
+  // Plays the cover-opening animation (900 ms, matching the CSS), then shows the pages.
   function openAlbumPages() {
     if (albumPhotos.length === 0 || isOpeningAlbum) return;
 
@@ -317,6 +369,8 @@ function App() {
     }, 900);
   }
 
+  // Keyboard shortcuts while reading: left/right arrows flip pages, Escape goes back
+  // to the shelf. Ignored while typing in a form field or when the upload panel is open.
   useEffect(() => {
     function handleKeyboard(event) {
       if (screen !== "reader" || readerMode !== "pages" || showUploadPanel) {
@@ -336,11 +390,14 @@ function App() {
     return () => window.removeEventListener("keydown", handleKeyboard);
   }, [screen, readerMode, showUploadPanel, currentSpreadIndex, albumPhotos.length, isFlipping]);
 
+  // Values derived from state on every render.
   const totalSpreads = Math.ceil(albumPhotos.length / 2);
   const currentSpread = getSpread(currentSpreadIndex);
+  // Reader screen 
   if (screen === "reader") {
     return (
       <div className="app reader-screen">
+        {/* Top bar: back link, album title, and the delete / add-photos buttons */}
         <header className="reader-header">
           <button className="text-button" onClick={goToShelf}>
             ← All albums
@@ -368,6 +425,7 @@ function App() {
           </div>
         </header>
 
+        {/* Upload form, only visible after clicking "+ Add photos" */}
         {showUploadPanel && (
           <section className="reader-upload-panel">
             <form onSubmit={uploadPhoto}>
@@ -394,7 +452,9 @@ function App() {
           </section>
         )}
 
+        {/* Main area: shows one of three things depending on the book's state */}
         <main className="reader-main">
+          {/* 1) Closed book: cover on top of a preview of the first spread, plus action buttons */}
           {readerMode === "cover" ? (
             <>
               <div className="interactive-book-stage">
@@ -419,6 +479,7 @@ function App() {
                 </div>
               </div>
 
+              {/* Buttons under the closed book */}
               <div className="cover-actions">
                 <button
                   className="primary-button"
@@ -441,6 +502,7 @@ function App() {
               )}
             </>
           ) : albumPhotos.length === 0 ? (
+            // 2) Opened book that has no photos yet (shown after deleting the last page)
             <section className="empty-book">
               <div className="empty-book-icon">＋</div>
               <h2>This album has no photos yet.</h2>
@@ -450,6 +512,7 @@ function App() {
             </section>
           ) : (
             <>
+              {/* 3) Opened book with photos: arrow buttons + page counter above the spread */}
               <div className="reader-controls">
                 <button
                   className="round-button"
@@ -475,6 +538,8 @@ function App() {
                 </button>
               </div>
 
+              {/* The book itself. The static spread underneath already shows the destination page on
+                 the side being uncovered; the flipping page sits on top and rotates over it. */}
               <div className="spread-stage">
                 <div className="spread-book">
                   <AlbumSpread
@@ -502,6 +567,7 @@ function App() {
                   />
                   <div className="spread-spine" />
 
+                  {/* The page that is currently turning (only exists during the animation) */}
                   {isFlipping && turningSpread && (
                     <div
                       className={`turning-page ${flipDirection}`}
@@ -512,6 +578,7 @@ function App() {
                         setTurningSpread(null);
                       }}
                     >
+                      {/* Face we see at the start of the flip (the page being lifted) */}
                       <div className="turning-page-front">
                         <TurningFace
                           photo={
@@ -527,6 +594,7 @@ function App() {
                         />
                       </div>
 
+                      {/* Face revealed once the page has turned over */}
                       <div className="turning-page-back">
                         <TurningFace
                           photo={
@@ -551,12 +619,14 @@ function App() {
             </>
           )}
 
+          {/* Status / error text */}
           {message && <p className="message">{message}</p>}
         </main>
       </div>
     );
   }
 
+  // Shelf screen
   return (
     <div className="app shelf-screen">
       <header className="shelf-header">
@@ -585,6 +655,7 @@ function App() {
           </button>
         </div>
 
+        {/* Inline form for creating a new album */}
         {isCreatingAlbum && (
           <section className="create-album-card">
             <div>
@@ -622,6 +693,7 @@ function App() {
 
         {message && <p className="message">{message}</p>}
 
+        {/* Empty state, otherwise the grid of album cards */}
         {albums.length === 0 ? (
           <div className="empty-shelf">
             <div className="empty-book-icon">＋</div>
@@ -630,6 +702,9 @@ function App() {
           </div>
         ) : (
           <div className="album-grid">
+            {/* The wrapper div holds both the card and its delete button. They are siblings
+               because a button must not be nested inside another button.
+               index % 3 picks one of three slight tilts for a scattered-on-a-shelf look. */}
             {albums.map((album, index) => (
               <div className={`album-card-wrap album-card-${index % 3}`} key={album.id}>
                 <button className="album-card" onClick={() => openAlbum(album)}>

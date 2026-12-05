@@ -1,3 +1,8 @@
+# main.py - the backend of the photo album app (a FastAPI web server).
+# It stores albums and photos in a small SQLite database (see database.py), saves the
+# uploaded image files in an "uploads" folder, and exposes a JSON API that the React
+# front end (App.jsx) talks to.
+
 from pathlib import Path
 from typing import Optional
 from uuid import uuid4
@@ -10,9 +15,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 
+# Create the web application object.
 app = FastAPI()
+# Make sure the database file and its tables exist before any request arrives.
 initialize_database()
 
+# CORS: browsers refuse to let a page on one address (the Vite dev server on port 5173)
+# call an API on another address (this server on port 8000) unless the server says it is
+# allowed. These are the front-end addresses we trust.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -25,9 +35,12 @@ app.add_middleware(
 )
 
 
+# Folder where uploaded image files are kept (created automatically if missing).
 UPLOAD_DIR = Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
 
+# Serve the files in the uploads folder at /uploads/<filename>, so the front end can use
+# them directly as <img> sources.
 app.mount(
     "/uploads",
     StaticFiles(directory=UPLOAD_DIR),
@@ -35,11 +48,14 @@ app.mount(
 )
 
 
+# Shape of the JSON body expected when creating an album. FastAPI validates it for us:
+# a title is required, the description is optional.
 class AlbumCreate(BaseModel):
     title: str
     description: str = ""
 
 
+# Quick check used by several routes: is there an album with this id?
 def album_exists(album_id: int) -> bool:
     connection = get_connection()
     connection.row_factory = sqlite3.Row
@@ -50,15 +66,19 @@ def album_exists(album_id: int) -> bool:
     return exists
 
 
+# Turns a stored file name into the full web address of that image.
 def photo_url(filename: str) -> str:
     return f"http://127.0.0.1:8000/uploads/{filename}"
 
 
+# GET / - simple health check to confirm the server is running.
 @app.get("/")
 def home():
     return {"message": "Backend is running!"}
 
 
+# GET /albums - every album, newest first, with extra info for the shelf:
+# photo_count (how many photos it holds) and cover_url (its first photo, if any).
 @app.get("/albums")
 def get_albums():
     connection = get_connection()
@@ -89,6 +109,7 @@ def get_albums():
 
     albums = []
     for row in cursor.fetchall():
+        # Convert the database row into a normal dict so we can add a cover_url field.
         album = dict(row)
         album["cover_url"] = (
             photo_url(album["cover_filename"])
@@ -101,6 +122,9 @@ def get_albums():
     return albums
 
 
+# POST /albums - create an album. Rejects empty titles.
+# The reply has the same fields as the rows from GET /albums, so the front end can add
+# it to the shelf without reloading.
 @app.post("/albums")
 def create_album(album: AlbumCreate):
     title = album.title.strip()
@@ -128,6 +152,7 @@ def create_album(album: AlbumCreate):
     return created_album
 
 
+# GET /albums/{id}/photos - all photos of one album, in upload order (oldest first).
 @app.get("/albums/{album_id}/photos")
 def get_album_photos(album_id: int):
     if not album_exists(album_id):
@@ -151,11 +176,15 @@ def get_album_photos(album_id: int):
     return photos
 
 
+# Helper for the delete routes below. Path(filename).name strips any folder parts as an
+# extra safety measure so only files inside uploads/ can ever be removed.
 def delete_upload_file(filename: str) -> None:
     """Remove an uploaded image from disk. Missing files are ignored."""
     (UPLOAD_DIR / Path(filename).name).unlink(missing_ok=True)
 
 
+# DELETE /albums/{id} - remove an album, its photo rows and the image files on disk.
+# We read the file names first, delete the database rows, and only then delete the files.
 @app.delete("/albums/{album_id}")
 def delete_album(album_id: int):
     if not album_exists(album_id):
@@ -177,6 +206,8 @@ def delete_album(album_id: int):
     return {"ok": True, "deleted_photos": len(filenames)}
 
 
+# DELETE /albums/{id}/photos/{photo_id} - remove a single page. Matching on both ids
+# means you cannot delete a photo through the wrong album. Pages after it simply move up.
 @app.delete("/albums/{album_id}/photos/{photo_id}")
 def delete_album_photo(album_id: int, photo_id: int):
     connection = get_connection()
@@ -199,6 +230,9 @@ def delete_album_photo(album_id: int, photo_id: int):
     return {"ok": True}
 
 
+# Shared logic for storing an uploaded photo: validate that it is an image, save it
+# under a random name so two uploads can never overwrite each other, then record
+# it in the database.
 async def save_photo(album_id: int, file: UploadFile, caption: str):
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(
@@ -235,6 +269,7 @@ async def save_photo(album_id: int, file: UploadFile, caption: str):
     }
 
 
+# POST /albums/{id}/photos - upload an image (+ optional caption) into an album.
 @app.post("/albums/{album_id}/photos")
 async def upload_album_photo(
     album_id: int,
