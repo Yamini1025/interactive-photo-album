@@ -1,11 +1,18 @@
+/*
+  App.css
+  Styles for both screens of the album app
+*/
+
 @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap");
 
+/* Global defaults: base text colour, paper-like background and fonts */
 :root {
   color: #332925;
   background: #f8f4ee;
   font-family: "DM Sans", sans-serif;
 }
 
+/* Make width/height include padding and borders everywhere */
 * {
   box-sizing: border-box;
 }
@@ -14,6 +21,7 @@ body {
   margin: 0;
 }
 
+/* Let buttons and form fields use the page font instead of the browser default */
 button,
 input,
 textarea {
@@ -29,6 +37,7 @@ button {
   background: #f8f4ee;
 }
 
+/* Small uppercase label shown above headings */
 .eyebrow {
   margin: 0 0 11px;
   color: #a2685b;
@@ -45,10 +54,12 @@ h3 {
   font-weight: 500;
 }
 
+/* Shared look for all buttons (padding, pointer cursor, etc.); specific variants follow */
 .primary-button,
 .secondary-button,
 .round-button,
 .text-button,
+/* The clickable album card itself; the tilt classes below are applied to its wrapper */
 .album-card {
   cursor: pointer;
 }
@@ -95,6 +106,9 @@ h3 {
   color: #593b33;
 }
 
+/* Shelf screen
+    Banner at the top of the album shelf
+ */
 .shelf-header {
   position: relative;
   display: flex;
@@ -144,6 +158,7 @@ h3 {
   line-height: 0.5;
 }
 
+/* Content area under the banner */
 .shelf-main {
   position: relative;
   z-index: 2;
@@ -163,6 +178,7 @@ h3 {
   font-size: 35px;
 }
 
+/* Card with the "create new album" form */
 .create-album-card {
   display: grid;
   grid-template-columns: 0.9fr 1.1fr;
@@ -194,6 +210,7 @@ h3 {
   gap: 11px;
 }
 
+/* Text inputs (caption, album title) and the description textarea */
 .caption-input {
   width: 100%;
   padding: 14px 16px;
@@ -219,6 +236,7 @@ h3 {
   gap: 10px;
 }
 
+/* Grid of album cards: three columns on desktop */
 .album-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -249,6 +267,7 @@ h3 {
   transform: rotate(-0.8deg);
 }
 
+/* Wrapper that holds the card and its delete button; it lifts and straightens on hover */
 .album-card-wrap {
   position: relative;
   transition: transform 0.25s ease;
@@ -264,6 +283,7 @@ h3 {
   transform: none;
 }
 
+/* Round "✕" button in the card corner; hidden until hover (always visible on touch screens) */
 .album-delete-button {
   position: absolute;
   z-index: 2;
@@ -299,6 +319,7 @@ h3 {
   }
 }
 
+/* Cover image area of a card, with a dark gradient and the title text on top */
 .album-cover {
   position: relative;
   height: 330px;
@@ -372,6 +393,7 @@ h3 {
   font-size: 18px;
 }
 
+/* Shown when there are no albums yet */
 .empty-shelf {
   padding: 85px 20px;
   border: 1px dashed #d8b9aa;
@@ -396,11 +418,15 @@ h3 {
   font-size: 48px;
 }
 
+/* Reader screen 
+    Darker background so the book stands out
+ */
 .reader-screen {
   min-height: 100vh;
   background: #e8ddd2;
 }
 
+/* Three-column top bar: back button | title | actions */
 .reader-header {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -432,6 +458,7 @@ h3 {
   font-size: 11px;
 }
 
+/* Panel with the photo upload form */
 .reader-upload-panel {
   width: min(600px, calc(100% - 30px));
   margin: 24px auto 0;
@@ -454,6 +481,7 @@ input[type="file"] {
   display: none;
 }
 
+/* Centres whatever is being shown (cover, spread or empty book) */
 .reader-main {
   display: flex;
   min-height: calc(100vh - 97px);
@@ -463,6 +491,7 @@ input[type="file"] {
   padding: 50px 24px 70px;
 }
 
+/* Arrow buttons and page counter above the open book */
 .reader-controls {
   display: flex;
   align-items: center;
@@ -606,12 +635,14 @@ input[type="file"] {
   box-shadow: 2px 0 5px rgba(74, 45, 32, 0.12);
 }
 
+/* Small helper text under the book */
 .reader-hint {
   margin: 24px 0 0;
   color: #92786e;
   font-size: 11px;
 }
 
+/* Placeholder card for an opened album with no photos */
 .empty-book {
   width: min(560px, 100%);
   padding: 65px 30px;
@@ -631,6 +662,7 @@ input[type="file"] {
   text-align: center;
 }
 
+/* Phone layout for the shelf and reader headers (screens up to 720px wide) */
 @media (max-width: 720px) {
   .shelf-header {
     padding: 62px 22px 90px;
@@ -713,6 +745,8 @@ input[type="file"] {
 
 }
 
+/* Closed book perspective gives the cover its 3D look when it swings open
+ */
 .interactive-book-stage {
   width: min(820px, 95%);
   perspective: 1800px;
@@ -726,6 +760,7 @@ input[type="file"] {
   transform-style: preserve-3d;
 }
 
+/* The pages visible underneath the cover, framed by a brown binding */
 .book-interior {
   position: absolute;
   inset: 0;
@@ -758,6 +793,7 @@ input[type="file"] {
   min-height: 0;
 }
 
+/* The front cover. Its hinge (transform-origin) is the left edge, like a real book */
 .reader-cover {
   position: absolute;
   inset: 0;
@@ -776,11 +812,13 @@ input[type="file"] {
   transform-style: preserve-3d;
 }
 
+/* Added by React while the cover is opening; blocks clicks during the animation */
 .reader-cover.is-opening {
   animation: open-album-cover 900ms ease-in-out forwards;
   pointer-events: none;
 }
 
+/* Swings the cover open around its left edge while fading it out */
 @keyframes open-album-cover {
   from {
     transform: rotateY(0deg);
@@ -845,6 +883,7 @@ input[type="file"] {
   letter-spacing: 1px;
 }
 
+/* "Open album" / "Add photos" buttons under the closed book */
 .cover-actions {
   display: flex;
   justify-content: center;
@@ -852,12 +891,16 @@ input[type="file"] {
   margin-top: 38px;
 }
 
+/* Open book 
+    perspective is needed so the turning page looks 3D
+ */
 .spread-stage {
   position: relative;
   width: min(820px, 95%);
   perspective: 1800px;
 }
 
+/* Brown book frame that holds the two pages */
 .spread-book {
   position: relative;
   width: 100%;
@@ -885,16 +928,19 @@ input[type="file"] {
   right: 0;
 }
 
+/* Unused helper class (not referenced by App.jsx) */
 .spread-hidden {
   visibility: hidden;
 }
 
+/* Two equal columns: left page and right page */
 .spread-pages {
   display: grid;
   grid-template-columns: 1fr 1fr;
   min-height: min(60vh, 610px);
 }
 
+/* Styling shared by both pages: cream paper, padding and a soft inner shadow */
 .spread-page {
   position: relative;
   display: flex;
@@ -925,6 +971,7 @@ input[type="file"] {
   text-align: center;
 }
 
+/* Page number printed in the bottom corner (left page: left corner, right page: right corner) */
 .page-number {
   position: absolute;
   bottom: 20px;
@@ -940,6 +987,7 @@ input[type="file"] {
   right: 25px;
 }
 
+/* Text shown on a page slot that has no photo */
 .blank-page {
   align-self: center;
   color: #b89887;
@@ -948,6 +996,7 @@ input[type="file"] {
   text-align: center;
 }
 
+/* Thin line down the middle that looks like the book's fold */
 .spread-spine {
   position: absolute;
   z-index: 2;
@@ -960,7 +1009,7 @@ input[type="file"] {
 }
 
 
-/* ---------- Page turning ---------- */
+/* Page turning */
 .turning-page {
   position: absolute;
   z-index: 5;
@@ -985,6 +1034,7 @@ input[type="file"] {
   animation: turn-previous 0.9s cubic-bezier(0.45, 0.05, 0.25, 1) forwards;
 }
 
+/* Both faces are stacked on top of each other; backface-visibility hides whichever one faces away */
 .turning-page-front,
 .turning-page-back {
   position: absolute;
@@ -1047,22 +1097,26 @@ input[type="file"] {
 .turning-page.previous .turning-page-front .page-number { left: 25px; right: auto; }
 .turning-page.previous .turning-page-back .page-number { right: 25px; left: auto; }
 
+/* Next: the page rotates from flat (0) to -180deg around the spine on its left edge */
 @keyframes turn-next {
   from { transform: rotateY(0deg); }
   to   { transform: rotateY(-180deg); }
 }
 
+/* Previous: the mirror image, rotating +180deg around the spine on its right edge */
 @keyframes turn-previous {
   from { transform: rotateY(0deg); }
   to   { transform: rotateY(180deg); }
 }
 
+/* Brief shadow that fades in and out as the page passes the halfway point */
 @keyframes page-shade {
   0%   { opacity: 0; }
   50%  { opacity: 1; }
   100% { opacity: 0; }
 }
 
+/* Phone layout for the open book and its controls */
 @media (max-width: 720px) {
   .reader-cover {
     width: min(320px, 86vw);
@@ -1090,13 +1144,15 @@ input[type="file"] {
     max-height: 35vh;
   }
 
+  /* Leftover rule: no element uses .turning-spread any more */
   .turning-spread {
     inset: 18px;
   }
 }
 
 
-/* ---------- Delete controls ---------- */
+/* Delete controls
+/* Groups the "Delete album" and "Add photos" buttons on the right of the header */
 .reader-header-actions {
   display: flex;
   align-items: center;
@@ -1104,6 +1160,7 @@ input[type="file"] {
   gap: 12px;
 }
 
+/* Outlined red-ish button for destructive actions; fills in on hover */
 .danger-button {
   padding: 10px 14px;
   border: 1px solid #e1b9b1;
@@ -1120,6 +1177,7 @@ input[type="file"] {
   color: #fff;
 }
 
+/* Small "Delete page" button in the top corner of a page; faint until hovered */
 .page-delete-button {
   position: absolute;
   z-index: 3;
@@ -1148,6 +1206,7 @@ input[type="file"] {
   color: #fff;
 }
 
+/* Phone sizing for the delete controls */
 @media (max-width: 720px) {
   .reader-header-actions {
     gap: 8px;
