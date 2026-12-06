@@ -97,7 +97,7 @@ function TurningFace({ photo, pageNumber }) {
 function App() {
   // screen: "shelf" or "reader".  albums: every album on the shelf.
   // selectedAlbum / albumPhotos: the album being read and its photos (ordered by id).
-  // readerMode: "cover" (closed book) or "pages" (open book).
+  // readerMode: "cover" (front cover), "pages" (open book), or "back-cover".
   // currentSpreadIndex: which two-page spread is showing (0 = pages 1-2).
   const [screen, setScreen] = useState("shelf");
   const [albums, setAlbums] = useState([]);
@@ -412,11 +412,21 @@ function App() {
     };
   }
 
-  // Starts a page flip. direction is +1 (next) or -1 (previous).
-  // We only record the front/back faces here; the CSS animation does the movement and
-  // onAnimationEnd (further down) commits the new spread index when it finishes.
+  // Starts a page flip. direction is +1 (next) or -1 (previous). At the first and
+  // last spreads, the same controls navigate to the front and back cover surfaces.
+  // For regular pages, the CSS animation commits the new spread index when it finishes.
   function turnSpread(direction) {
     if (isFlipping) return;
+
+    if (direction === -1 && currentSpreadIndex === 0) {
+      setReaderMode("cover");
+      return;
+    }
+
+    if (direction === 1 && currentSpreadIndex === totalSpreads - 1) {
+      setReaderMode("back-cover");
+      return;
+    }
 
     const nextIndex = currentSpreadIndex + direction;
     if (nextIndex < 0 || nextIndex >= totalSpreads) return;
@@ -444,13 +454,20 @@ function App() {
     }, 900);
   }
 
+  // Returns from the back cover to the album's last page spread.
+  function openLastPageSpread() {
+    if (totalSpreads === 0) return;
+
+    setCurrentSpreadIndex(totalSpreads - 1);
+    setReaderMode("pages");
+  }
+
   // Keyboard shortcuts while reading: left/right arrows flip pages, Escape goes back
   // to the shelf. Ignored while typing in a form field or when an upload panel is open.
   useEffect(() => {
     function handleKeyboard(event) {
       if (
         screen !== "reader" ||
-        readerMode !== "pages" ||
         showUploadPanel ||
         showCoverPanel
       ) {
@@ -461,8 +478,14 @@ function App() {
         return;
       }
 
-      if (event.key === "ArrowLeft") turnSpread(-1);
-      if (event.key === "ArrowRight") turnSpread(1);
+      if (event.key === "ArrowLeft") {
+        if (readerMode === "pages") turnSpread(-1);
+        if (readerMode === "back-cover") openLastPageSpread();
+      }
+      if (event.key === "ArrowRight") {
+        if (readerMode === "cover") openAlbumPages();
+        if (readerMode === "pages") turnSpread(1);
+      }
       if (event.key === "Escape") goToShelf();
     }
 
@@ -616,10 +639,61 @@ function App() {
                 </button>
               </div>
 
+              <div className="cover-navigation">
+                <button
+                  className="round-button"
+                  disabled
+                  aria-label="Previous cover side"
+                >
+                  ←
+                </button>
+                <span>Front cover</span>
+                <button
+                  className="round-button"
+                  onClick={openAlbumPages}
+                  disabled={albumPhotos.length === 0 || isOpeningAlbum}
+                  aria-label="Open album from front cover"
+                >
+                  →
+                </button>
+              </div>
+
               {albumPhotos.length === 0 && (
                 <p className="reader-hint">Add a photo to create the first page.</p>
               )}
             </>
+          ) : readerMode === "back-cover" ? (
+            <section className="back-cover-view">
+              <div className="back-cover-surface">
+                <span className="back-cover-label">BACK COVER</span>
+                <h2>{selectedAlbum.title}</h2>
+                <p>
+                  {selectedAlbum.description || "A collection of photos."}
+                </p>
+              </div>
+
+              <div className="reader-controls">
+                <button
+                  className="round-button"
+                  onClick={openLastPageSpread}
+                  aria-label="Return to last page spread"
+                >
+                  ←
+                </button>
+                <span>Back cover</span>
+                <button
+                  className="round-button"
+                  disabled
+                  aria-label="Next cover side"
+                >
+                  →
+                </button>
+              </div>
+
+              <p className="reader-hint">
+                Use the left arrow to return to the last pages
+              </p>
+            </section>
           ) : albumPhotos.length === 0 ? (
             // 2) Opened book that has no photos yet (shown after deleting the last page)
             <section className="empty-book">
@@ -636,7 +710,7 @@ function App() {
                 <button
                   className="round-button"
                   onClick={() => turnSpread(-1)}
-                  disabled={currentSpreadIndex === 0 || isFlipping}
+                  disabled={isFlipping}
                   aria-label="Previous spread"
                 >
                   ←
@@ -650,7 +724,7 @@ function App() {
                 <button
                   className="round-button"
                   onClick={() => turnSpread(1)}
-                  disabled={currentSpreadIndex === totalSpreads - 1 || isFlipping}
+                  disabled={isFlipping}
                   aria-label="Next spread"
                 >
                   →
