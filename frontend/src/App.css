@@ -66,7 +66,7 @@ h3 {
 
 .primary-button {
   padding: 14px 19px;
-  border-radius: 2px;
+  border-radius: 10px;
   background: #9e6557;
   color: white;
   font-size: 13px;
@@ -90,7 +90,7 @@ h3 {
 .secondary-button {
   padding: 13px 18px;
   border: 1px solid #d9c1b5;
-  border-radius: 2px;
+  border-radius: 10px;
   background: transparent;
   color: #8e5c50;
 }
@@ -470,7 +470,7 @@ h3 {
 .file-label {
   padding: 14px 16px;
   border: 1px dashed #c99382;
-  border-radius: 2px;
+  border-radius: 10px;
   color: #a2685b;
   font-size: 13px;
   text-align: center;
@@ -489,6 +489,7 @@ input[type="file"] {
   align-items: center;
   justify-content: center;
   padding: 50px 24px 70px;
+  perspective: 1800px;
 }
 
 /* Arrow buttons and page counter above the open book */
@@ -662,10 +663,6 @@ input[type="file"] {
   text-align: center;
 }
 
-.cover-image-link {
-  margin-top: 12px;
-}
-
 /* Phone layout for the shelf and reader headers (screens up to 720px wide) */
 @media (max-width: 720px) {
   .shelf-header {
@@ -800,7 +797,11 @@ input[type="file"] {
 /* The front cover. Its hinge (transform-origin) is the left edge, like a real book */
 .reader-cover {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  width: 50%;
   z-index: 2;
   overflow: hidden;
   border: 12px solid #754337;
@@ -889,10 +890,30 @@ input[type="file"] {
 
 /* "Open album" / "Add photos" buttons under the closed book */
 .cover-actions {
-  display: flex;
+  display: grid;
+  width: min(774px, calc(100% - 40px));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   justify-content: center;
   gap: 12px;
   margin-top: 38px;
+}
+
+.cover-actions > .primary-button,
+.cover-actions > .secondary-button,
+.cover-actions > .cover-edit-button {
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+}
+
+.cover-edit-button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  line-height: normal;
+  text-align: center;
 }
 
 /* Navigation treats the front and back covers as the two end surfaces of the album. */
@@ -910,53 +931,6 @@ input[type="file"] {
   width: min(820px, 95%);
   flex-direction: column;
   align-items: center;
-}
-
-.back-cover-surface {
-  position: relative;
-  display: flex;
-  width: min(820px, 100%);
-  aspect-ratio: 1.44;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  padding: 50px;
-  border: 12px solid #754337;
-  border-radius: 3px 12px 12px 3px;
-  background: linear-gradient(135deg, #b77c68, #754337);
-  box-shadow: 0 25px 45px rgba(65, 43, 34, 0.22), inset 8px 0 12px rgba(0, 0, 0, 0.18);
-  color: white;
-  text-align: center;
-}
-
-.back-cover-surface::after {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 15px;
-  width: 3px;
-  background: rgba(255, 236, 223, 0.2);
-  content: "";
-}
-
-.back-cover-label {
-  font-size: 9px;
-  letter-spacing: 2.5px;
-}
-
-.back-cover-surface h2 {
-  margin: 16px 0 12px;
-  font-size: 38px;
-  line-height: 1.05;
-}
-
-.back-cover-surface p {
-  max-width: 420px;
-  margin: 0;
-  color: rgba(255, 255, 255, 0.82);
-  font-size: 12px;
-  line-height: 1.5;
 }
 
 .back-cover-view .reader-controls {
@@ -1060,6 +1034,77 @@ input[type="file"] {
   right: 25px;
 }
 
+/* A cover is a single page-sized surface inside the spread. */
+.cover-page {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  border: 12px solid #754337;
+  background-color: #9e6557;
+  background-image: linear-gradient(135deg, #b77c68, #754337);
+  background-position: center;
+  background-size: cover;
+  box-shadow: inset 8px 0 12px rgba(0, 0, 0, 0.18);
+}
+
+.cover-page.front {
+  border-radius: 3px 12px 12px 3px;
+}
+
+.cover-page.back {
+  border-radius: 12px 3px 3px 12px;
+}
+
+.cover-page-copy {
+  position: absolute;
+  z-index: 1;
+  right: 20px;
+  bottom: 22px;
+  left: 20px;
+  color: white;
+  text-align: center;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.cover-page-copy > span {
+  font-size: 7px;
+  letter-spacing: 2px;
+}
+
+.cover-page-copy h2 {
+  margin: 12px 0 8px;
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.05;
+}
+
+.cover-page-copy p {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.cover-page-copy small {
+  display: block;
+  margin-top: 12px;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 8px;
+  letter-spacing: 1px;
+}
+
+.turning-cover-face {
+  z-index: 1;
+}
+
+.cover-spread-book {
+  position: relative;
+  width: 100%;
+  transform-style: preserve-3d;
+}
+
 /* Text shown on a page slot that has no photo */
 .blank-page {
   align-self: center;
@@ -1067,6 +1112,19 @@ input[type="file"] {
   font-family: "Playfair Display", Georgia, serif;
   font-size: 18px;
   text-align: center;
+}
+
+.blank-page-hidden {
+  visibility: hidden;
+}
+
+.blank-spread-page {
+  background: transparent;
+  box-shadow: none;
+}
+
+.left-spread-page.blank-spread-page {
+  border-right: 0;
 }
 
 /* Thin line down the middle that looks like the book's fold */
@@ -1191,28 +1249,14 @@ input[type="file"] {
 
 /* Phone layout for the open book and its controls */
 @media (max-width: 720px) {
-  .reader-cover {
-    width: min(320px, 86vw);
-    margin: auto;
-  }
-
   .cover-actions {
+    display: flex;
     flex-direction: column;
     width: min(320px, 86vw);
   }
 
   .cover-navigation {
     gap: 18px;
-  }
-
-  .back-cover-surface {
-    width: min(320px, 86vw);
-    min-height: 430px;
-    padding: 30px;
-  }
-
-  .back-cover-surface h2 {
-    font-size: 28px;
   }
 
   .spread-pages {
@@ -1251,7 +1295,7 @@ input[type="file"] {
 .danger-button {
   padding: 10px 14px;
   border: 1px solid #e1b9b1;
-  border-radius: 2px;
+  border-radius: 10px;
   background: transparent;
   color: #9b4a3f;
   font-size: 13px;
@@ -1271,7 +1315,7 @@ input[type="file"] {
   top: 12px;
   padding: 5px 9px;
   border: 1px solid #e1b9b1;
-  border-radius: 2px;
+  border-radius: 8px;
   background: rgba(255, 253, 248, 0.92);
   color: #9b4a3f;
   font-size: 11px;

@@ -78,8 +78,8 @@ def home():
 
 
 # GET /albums - every album, newest first, with extra info for the shelf:
-# photo_count (how many photos it holds) and cover_url (its dedicated cover, or its
-# first photo when no dedicated cover has been selected).
+# photo_count, the front cover URL, and the optional back cover URL. The front cover
+# falls back to the first photo when no dedicated front cover has been selected.
 @app.get("/albums")
 def get_albums():
     connection = get_connection()
@@ -93,6 +93,7 @@ def get_albums():
             albums.title,
             albums.description,
             albums.created_at,
+            albums.back_cover_filename,
             COUNT(photos.id) AS photo_count,
             COALESCE(
                 albums.cover_filename,
@@ -113,11 +114,16 @@ def get_albums():
 
     albums = []
     for row in cursor.fetchall():
-        # Convert the database row into a normal dict so we can add a cover_url field.
+        # Convert the database row into a normal dict so we can add image URLs.
         album = dict(row)
         album["cover_url"] = (
             photo_url(album["cover_filename"])
             if album["cover_filename"]
+            else None
+        )
+        album["back_cover_url"] = (
+            photo_url(album["back_cover_filename"])
+            if album["back_cover_filename"]
             else None
         )
         albums.append(album)
@@ -153,6 +159,8 @@ def create_album(album: AlbumCreate):
     created_album["photo_count"] = 0
     created_album["cover_filename"] = None
     created_album["cover_url"] = None
+    created_album["back_cover_filename"] = None
+    created_album["back_cover_url"] = None
     return created_album
 
 
@@ -199,10 +207,15 @@ def delete_album(album_id: int):
     cursor.execute("SELECT filename FROM photos WHERE album_id = ?", (album_id,))
     filenames = [row[0] for row in cursor.fetchall()]
     photo_count = len(filenames)
-    cursor.execute("SELECT cover_filename FROM albums WHERE id = ?", (album_id,))
-    cover_filename = cursor.fetchone()[0]
+    cursor.execute(
+        "SELECT cover_filename, back_cover_filename FROM albums WHERE id = ?",
+        (album_id,),
+    )
+    cover_filename, back_cover_filename = cursor.fetchone()
     if cover_filename:
         filenames.append(cover_filename)
+    if back_cover_filename:
+        filenames.append(back_cover_filename)
 
     cursor.execute("DELETE FROM photos WHERE album_id = ?", (album_id,))
     cursor.execute("DELETE FROM albums WHERE id = ?", (album_id,))
@@ -278,9 +291,16 @@ async def save_photo(album_id: int, file: UploadFile, caption: str):
     }
 
 
-# Shared logic for storing an album cover: validate that it is an image, save it under
-# a random name, replace the album's previous dedicated cover, and return its URL.
-async def save_cover(album_id: int, file: UploadFile):
+# Shared logic for storing a front or back cover: validate that it is an image, save it
+# under a random name, replace the previous image on that side, and return its URL.
+async def save_cover(
+    album_id: int,
+    file: UploadFile,
+    column_name: str = "cover_filename",
+):
+    if column_name not in {"cover_filename", "back_cover_filename"}:
+        raise ValueError("Invalid album cover column")
+
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(
             status_code=400,
@@ -298,13 +318,13 @@ async def save_cover(album_id: int, file: UploadFile):
     connection = get_connection()
     cursor = connection.cursor()
     cursor.execute(
-        "SELECT cover_filename FROM albums WHERE id = ?",
+        f"SELECT {column_name} FROM albums WHERE id = ?",
         (album_id,),
     )
     old_cover = cursor.fetchone()[0]
 
     cursor.execute(
-        "UPDATE albums SET cover_filename = ? WHERE id = ?",
+        f"UPDATE albums SET {column_name} = ? WHERE id = ?",
         (new_filename, album_id),
     )
     connection.commit()
@@ -313,10 +333,8 @@ async def save_cover(album_id: int, file: UploadFile):
     if old_cover:
         delete_upload_file(old_cover)
 
-    return {
-        "cover_filename": new_filename,
-        "cover_url": photo_url(new_filename),
-    }
+    url_key = "back_cover_url" if column_name == "back_cover_filename" else "cover_url"
+    return {column_name: new_filename, url_key: photo_url(new_filename)}
 
 
 # POST /albums/{id}/photos - upload an image (+ optional caption) into an album.
@@ -342,6 +360,18 @@ async def upload_album_cover(
         raise HTTPException(status_code=404, detail="Album not found")
 
     return await save_cover(album_id, file)
+
+
+# POST /albums/{id}/back-cover - upload or replace the album's back cover image.
+@app.post("/albums/{album_id}/back-cover")
+async def upload_album_back_cover(
+    album_id: int,
+    file: UploadFile = File(...),
+):
+    if not album_exists(album_id):
+        raise HTTPException(status_code=404, detail="Album not found")
+
+    return await save_cover(album_id, file, "back_cover_filename")
 
 
 # Kept for compatibility with the earlier version of the frontend.

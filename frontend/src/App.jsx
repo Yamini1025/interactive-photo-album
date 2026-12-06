@@ -16,6 +16,33 @@ function photoUrl(photo) {
   return `${API_URL}/uploads/${photo.filename}`;
 }
 
+// Renders one cover as a page-sized surface. The front cover keeps the album's
+// existing title treatment; the back cover remains image-only or blank.
+function CoverPage({ cover, className = "" }) {
+  if (!cover) return null;
+
+  return (
+    <div
+      className={`cover-page ${cover.side} ${className}`}
+      style={
+        cover.url
+          ? { backgroundImage: `url("${cover.url}")` }
+          : undefined
+      }
+      aria-label={`${cover.side} cover`}
+    >
+      {cover.side === "front" && (
+        <div className="cover-page-copy">
+          <span>INTERACTIVE PHOTO ALBUM</span>
+          <h2>{cover.title}</h2>
+          <p>{cover.description || "A collection of photos."}</p>
+          <small>{cover.photoCount} photos</small>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Draws one open two-page spread: a left page and a right page.
 //   - leftPhoto / rightPhoto: photo objects, or null when that page is empty
 //   - leftPageNumber / rightPageNumber: the numbers printed in the page corners
@@ -23,15 +50,24 @@ function photoUrl(photo) {
 function AlbumSpread({
   leftPhoto,
   rightPhoto,
+  leftCover,
+  rightCover,
   leftPageNumber,
   rightPageNumber,
   onDeletePhoto,
+  hideBlankPages = false,
 }) {
   return (
     <div className="spread-pages">
       {/* Left-hand page */}
-      <div className="spread-page left-spread-page">
-        {leftPhoto ? (
+      <div
+        className={`spread-page left-spread-page ${
+          hideBlankPages && !leftCover && !leftPhoto ? "blank-spread-page" : ""
+        }`}
+      >
+        {leftCover ? (
+          <CoverPage cover={leftCover} />
+        ) : leftPhoto ? (
           <>
             {onDeletePhoto && (
               <button
@@ -48,13 +84,21 @@ function AlbumSpread({
             <span className="page-number">{leftPageNumber}</span>
           </>
         ) : (
-          <div className="blank-page">Add a photo to this page.</div>
+          <div className={`blank-page ${hideBlankPages ? "blank-page-hidden" : ""}`}>
+            Add a photo to this page.
+          </div>
         )}
       </div>
 
       {/* Right-hand page */}
-      <div className="spread-page right-spread-page">
-        {rightPhoto ? (
+      <div
+        className={`spread-page right-spread-page ${
+          hideBlankPages && !rightCover && !rightPhoto ? "blank-spread-page" : ""
+        }`}
+      >
+        {rightCover ? (
+          <CoverPage cover={rightCover} />
+        ) : rightPhoto ? (
           <>
             {onDeletePhoto && (
               <button
@@ -73,7 +117,9 @@ function AlbumSpread({
             )}
           </>
         ) : (
-          <div className="blank-page">This page is available.</div>
+          <div className={`blank-page ${hideBlankPages ? "blank-page-hidden" : ""}`}>
+            This page is available.
+          </div>
         )}
       </div>
     </div>
@@ -82,7 +128,8 @@ function AlbumSpread({
 
 // One side of the page that is currently flipping.
 // Renders nothing when that side has no photo.
-function TurningFace({ photo, pageNumber }) {
+function TurningFace({ photo, pageNumber, cover }) {
+  if (cover) return <CoverPage cover={cover} className="turning-cover-face" />;
   if (!photo) return null;
   return (
     <>
@@ -107,17 +154,15 @@ function App() {
   const [currentSpreadIndex, setCurrentSpreadIndex] = useState(0);
   const [isCreatingAlbum, setIsCreatingAlbum] = useState(false);
   const [showUploadPanel, setShowUploadPanel] = useState(false);
-  const [showCoverPanel, setShowCoverPanel] = useState(false);
   // ---- Page-flip animation state ----
   // isFlipping: true while a page is turning (buttons are locked meanwhile).
   // flipDirection: "next" or "previous".
   // turningSpread: snapshot of the spread we are leaving (front) and the one we are
   // heading to (back), so the moving page can show both faces.
-  // isOpeningAlbum: true during the cover-opening animation.  message: status/error text.
+  // message: status/error text.
   const [isFlipping, setIsFlipping] = useState(false);
   const [flipDirection, setFlipDirection] = useState("");
   const [turningSpread, setTurningSpread] = useState(null);
-  const [isOpeningAlbum, setIsOpeningAlbum] = useState(false);
   const [message, setMessage] = useState("");
 
   // ---- Form inputs (new album form and photo upload form) ----
@@ -125,6 +170,7 @@ function App() {
   const [newAlbumDescription, setNewAlbumDescription] = useState("");
   const [selectedFile, setSelectedFile] = useState(null);
   const [selectedCoverFile, setSelectedCoverFile] = useState(null);
+  const [selectedBackCoverFile, setSelectedBackCoverFile] = useState(null);
   const [caption, setCaption] = useState("");
 
   // Loads every album (with photo count and cover) and stores it in state.
@@ -149,12 +195,13 @@ function App() {
     return data;
   }
 
-  // Uploads a dedicated cover image and returns the cover fields from the backend.
-  async function uploadCoverImage(albumId, file) {
+  // Uploads a front or back cover image and returns its fields from the backend.
+  async function uploadCoverImage(albumId, file, side = "front") {
     const formData = new FormData();
     formData.append("file", file);
 
-    const response = await fetch(`${API_URL}/albums/${albumId}/cover`, {
+    const endpoint = side === "back" ? "back-cover" : "cover";
+    const response = await fetch(`${API_URL}/albums/${albumId}/${endpoint}`, {
       method: "POST",
       body: formData,
     });
@@ -196,9 +243,8 @@ function App() {
     setAlbumPhotos([]);
     setReaderMode("cover");
     setShowUploadPanel(false);
-    setShowCoverPanel(false);
     setSelectedCoverFile(null);
-    setIsOpeningAlbum(false);
+    setSelectedBackCoverFile(null);
     setMessage("");
   }
 
@@ -212,6 +258,12 @@ function App() {
   function handleCoverFileChange(event) {
     const file = event.target.files[0];
     if (file) setSelectedCoverFile(file);
+  }
+
+  // Remembers the image selected as an album's dedicated back cover.
+  function handleBackCoverFileChange(event) {
+    const file = event.target.files[0];
+    if (file) setSelectedBackCoverFile(file);
   }
 
   // Sends the new album form to the backend. On success the new (empty) album is added
@@ -246,10 +298,20 @@ function App() {
         albumToOpen = { ...createdAlbum, ...cover };
       }
 
+      if (selectedBackCoverFile) {
+        const backCover = await uploadCoverImage(
+          createdAlbum.id,
+          selectedBackCoverFile,
+          "back",
+        );
+        albumToOpen = { ...albumToOpen, ...backCover };
+      }
+
       setAlbums((currentAlbums) => [albumToOpen, ...currentAlbums]);
       setNewAlbumTitle("");
       setNewAlbumDescription("");
       setSelectedCoverFile(null);
+      setSelectedBackCoverFile(null);
       setSelectedAlbum(albumToOpen);
       setAlbumPhotos([]);
       setReaderMode("cover");
@@ -261,20 +323,15 @@ function App() {
     }
   }
 
-  // Uploads a new dedicated cover for the album currently being read.
-  async function uploadCover(event) {
-    event.preventDefault();
+  // Uploads a replacement image immediately after it is selected from a cover view.
+  async function handleReaderCoverChange(event, side) {
+    const file = event.target.files[0];
+    event.target.value = "";
 
-    if (!selectedCoverFile || !selectedAlbum) {
-      setMessage("Please choose a cover image first.");
-      return;
-    }
+    if (!file || !selectedAlbum) return;
 
     try {
-      const cover = await uploadCoverImage(
-        selectedAlbum.id,
-        selectedCoverFile,
-      );
+      const cover = await uploadCoverImage(selectedAlbum.id, file, side);
       const updatedAlbum = { ...selectedAlbum, ...cover };
 
       setSelectedAlbum(updatedAlbum);
@@ -283,12 +340,7 @@ function App() {
           album.id === selectedAlbum.id ? { ...album, ...cover } : album,
         ),
       );
-      setSelectedCoverFile(null);
-      setShowCoverPanel(false);
-      setMessage("Cover image updated.");
-
-      const fileInput = document.querySelector("#album-cover-input");
-      if (fileInput) fileInput.value = "";
+      setMessage("");
     } catch (error) {
       setMessage(error.message || "Cover upload failed.");
     }
@@ -419,12 +471,12 @@ function App() {
     if (isFlipping) return;
 
     if (direction === -1 && currentSpreadIndex === 0) {
-      setReaderMode("cover");
+      turnToFrontCover();
       return;
     }
 
     if (direction === 1 && currentSpreadIndex === totalSpreads - 1) {
-      setReaderMode("back-cover");
+      turnToBackCover();
       return;
     }
 
@@ -441,22 +493,35 @@ function App() {
     setIsFlipping(true);
   }
 
-  // Plays the cover-opening animation (900 ms, matching the CSS), then shows the pages.
-  function openAlbumPages() {
-    if (albumPhotos.length === 0 || isOpeningAlbum) return;
-
-    setIsOpeningAlbum(true);
-
-    window.setTimeout(() => {
-      setCurrentSpreadIndex(0);
-      setReaderMode("pages");
-      setIsOpeningAlbum(false);
-    }, 900);
+  // Turns from the front cover into the first normal page spread. The cover is the
+  // moving right-hand page; the left-hand side stays invisible during the flip.
+  function turnFromFrontCover() {
+    if (isFlipping || albumPhotos.length === 0) return;
+    setCurrentSpreadIndex(0);
+    setReaderMode("pages");
   }
 
-  // Returns from the back cover to the album's last page spread.
-  function openLastPageSpread() {
-    if (totalSpreads === 0) return;
+  // Turns from the first normal page spread back to the front cover.
+  function turnToFrontCover() {
+    if (isFlipping) return;
+
+    setCurrentSpreadIndex(0);
+    setReaderMode("cover");
+  }
+
+  // Turns from the last normal page spread into the back cover. The right-hand
+  // side is the turning page, even when the final spread's right page is blank.
+  function turnToBackCover() {
+    if (isFlipping || totalSpreads === 0) return;
+
+    const lastIndex = totalSpreads - 1;
+    setCurrentSpreadIndex(lastIndex);
+    setReaderMode("back-cover");
+  }
+
+  // Turns from the back cover back to the final normal page spread.
+  function turnFromBackCover() {
+    if (isFlipping || totalSpreads === 0) return;
 
     setCurrentSpreadIndex(totalSpreads - 1);
     setReaderMode("pages");
@@ -468,8 +533,7 @@ function App() {
     function handleKeyboard(event) {
       if (
         screen !== "reader" ||
-        showUploadPanel ||
-        showCoverPanel
+        showUploadPanel
       ) {
         return;
       }
@@ -480,10 +544,10 @@ function App() {
 
       if (event.key === "ArrowLeft") {
         if (readerMode === "pages") turnSpread(-1);
-        if (readerMode === "back-cover") openLastPageSpread();
+        if (readerMode === "back-cover") turnFromBackCover();
       }
       if (event.key === "ArrowRight") {
-        if (readerMode === "cover") openAlbumPages();
+        if (readerMode === "cover") turnFromFrontCover();
         if (readerMode === "pages") turnSpread(1);
       }
       if (event.key === "Escape") goToShelf();
@@ -495,7 +559,6 @@ function App() {
     screen,
     readerMode,
     showUploadPanel,
-    showCoverPanel,
     currentSpreadIndex,
     albumPhotos.length,
     isFlipping,
@@ -504,6 +567,17 @@ function App() {
   // Values derived from state on every render.
   const totalSpreads = Math.ceil(albumPhotos.length / 2);
   const currentSpread = getSpread(currentSpreadIndex);
+  const frontCover = {
+    side: "front",
+    url: selectedAlbum?.cover_url || null,
+    title: selectedAlbum?.title || "",
+    description: selectedAlbum?.description || "",
+    photoCount: albumPhotos.length,
+  };
+  const backCover = {
+    side: "back",
+    url: selectedAlbum?.back_cover_url || null,
+  };
   // Reader screen 
   if (screen === "reader") {
     return (
@@ -563,70 +637,28 @@ function App() {
           </section>
         )}
 
-        {/* Cover form, visible after clicking the cover-image link below the book. */}
-        {showCoverPanel && (
-          <section className="reader-upload-panel">
-            <form onSubmit={uploadCover}>
-              <label htmlFor="album-cover-input" className="file-label">
-                {selectedCoverFile
-                  ? selectedCoverFile.name
-                  : "Choose a cover image"}
-              </label>
-              <input
-                id="album-cover-input"
-                type="file"
-                accept="image/*"
-                onChange={handleCoverFileChange}
-              />
-              <button className="primary-button" type="submit">
-                Save cover image
-              </button>
-            </form>
-          </section>
-        )}
-
         {/* Main area: shows one of three things depending on the book's state */}
         <main className="reader-main">
-          {/* 1) Closed book: cover on top of a preview of the first spread, plus action buttons */}
+          {/* 1) Front cover as a single virtual page, plus action buttons */}
           {readerMode === "cover" ? (
             <>
-              <div className="interactive-book-stage">
-                <div className={`interactive-book ${isOpeningAlbum ? "is-opening" : ""}`}>
-                  <div className="book-interior">
-                    <AlbumSpread
-                      {...getSpread(0)}
-                      leftPageNumber={1}
-                      rightPageNumber={2}
-                    />
-                  </div>
-
-                  <div
-                    className={`reader-cover ${isOpeningAlbum ? "is-opening" : ""}`}
-                    style={
-                      selectedAlbum.cover_url
-                        ? {
-                            backgroundImage: `url("${selectedAlbum.cover_url}")`,
-                          }
-                        : undefined
-                    }
-                  >
-                    <div className="reader-cover-shade" />
-                    <div className="reader-cover-copy">
-                      <span>INTERACTIVE PHOTO ALBUM</span>
-                      <h2>{selectedAlbum.title}</h2>
-                      <p>{selectedAlbum.description || "A collection of photos."}</p>
-                      <small>{albumPhotos.length} photos</small>
-                    </div>
-                  </div>
+              <div className="spread-stage cover-spread-stage">
+                <div className="cover-spread-book">
+                  <AlbumSpread
+                    leftPhoto={null}
+                    rightPhoto={null}
+                    rightCover={frontCover}
+                    hideBlankPages
+                  />
                 </div>
               </div>
 
-              {/* Buttons under the closed book */}
+              {/* Buttons under the front-cover spread */}
               <div className="cover-actions">
                 <button
                   className="primary-button"
-                  onClick={openAlbumPages}
-                  disabled={albumPhotos.length === 0}
+                  onClick={turnFromFrontCover}
+                  disabled={albumPhotos.length === 0 || isFlipping}
                 >
                   Open album →
                 </button>
@@ -637,6 +669,18 @@ function App() {
                 >
                   Add photos
                 </button>
+                <label
+                  htmlFor="reader-front-cover-input"
+                  className="secondary-button cover-edit-button"
+                >
+                  Change front cover
+                </label>
+                <input
+                  id="reader-front-cover-input"
+                  type="file"
+                  accept="image/*"
+                  onChange={(event) => handleReaderCoverChange(event, "front")}
+                />
               </div>
 
               <div className="cover-navigation">
@@ -650,8 +694,8 @@ function App() {
                 <span>Front cover</span>
                 <button
                   className="round-button"
-                  onClick={openAlbumPages}
-                  disabled={albumPhotos.length === 0 || isOpeningAlbum}
+                  onClick={turnFromFrontCover}
+                  disabled={albumPhotos.length === 0 || isFlipping}
                   aria-label="Open album from front cover"
                 >
                   →
@@ -664,18 +708,36 @@ function App() {
             </>
           ) : readerMode === "back-cover" ? (
             <section className="back-cover-view">
-              <div className="back-cover-surface">
-                <span className="back-cover-label">BACK COVER</span>
-                <h2>{selectedAlbum.title}</h2>
-                <p>
-                  {selectedAlbum.description || "A collection of photos."}
-                </p>
+              <div className="spread-stage cover-spread-stage">
+                <div className="cover-spread-book">
+                  <AlbumSpread
+                    leftPhoto={null}
+                    rightPhoto={null}
+                    leftCover={backCover}
+                    hideBlankPages
+                  />
+                </div>
               </div>
+
+              <label
+                htmlFor="reader-back-cover-input"
+                className="secondary-button cover-edit-button"
+              >
+                {selectedAlbum.back_cover_url
+                  ? "Change back cover"
+                  : "Add back cover"}
+              </label>
+              <input
+                id="reader-back-cover-input"
+                type="file"
+                accept="image/*"
+                onChange={(event) => handleReaderCoverChange(event, "back")}
+              />
 
               <div className="reader-controls">
                 <button
                   className="round-button"
-                  onClick={openLastPageSpread}
+                  onClick={turnFromBackCover}
                   aria-label="Return to last page spread"
                 >
                   ←
@@ -746,6 +808,8 @@ function App() {
                         ? turningSpread?.back.rightPhoto
                         : currentSpread.rightPhoto
                     }
+                    leftCover={null}
+                    rightCover={null}
                     leftPageNumber={
                       isFlipping && flipDirection === "previous"
                         ? turningSpread?.back.leftPageNumber
@@ -814,14 +878,6 @@ function App() {
 
           {/* Status / error text */}
           {message && <p className="message">{message}</p>}
-
-          <button
-            type="button"
-            className="text-button cover-image-link"
-            onClick={() => setShowCoverPanel((visible) => !visible)}
-          >
-            {showCoverPanel ? "Close cover image form" : "Change cover image"}
-          </button>
         </main>
       </div>
     );
@@ -850,6 +906,7 @@ function App() {
             onClick={() => {
               setIsCreatingAlbum(true);
               setSelectedCoverFile(null);
+              setSelectedBackCoverFile(null);
               setMessage("");
             }}
           >
@@ -892,6 +949,17 @@ function App() {
                 accept="image/*"
                 onChange={handleCoverFileChange}
               />
+              <label htmlFor="new-album-back-cover-input" className="file-label">
+                {selectedBackCoverFile
+                  ? selectedBackCoverFile.name
+                  : "Choose a back-cover image (optional)"}
+              </label>
+              <input
+                id="new-album-back-cover-input"
+                type="file"
+                accept="image/*"
+                onChange={handleBackCoverFileChange}
+              />
               <div className="form-actions">
                 <button
                   type="button"
@@ -899,6 +967,7 @@ function App() {
                   onClick={() => {
                     setIsCreatingAlbum(false);
                     setSelectedCoverFile(null);
+                    setSelectedBackCoverFile(null);
                   }}
                 >
                   Cancel
