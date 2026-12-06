@@ -107,6 +107,7 @@ function App() {
   const [currentSpreadIndex, setCurrentSpreadIndex] = useState(0);
   const [isCreatingAlbum, setIsCreatingAlbum] = useState(false);
   const [showUploadPanel, setShowUploadPanel] = useState(false);
+  const [showCoverPanel, setShowCoverPanel] = useState(false);
   // ---- Page-flip animation state ----
   // isFlipping: true while a page is turning (buttons are locked meanwhile).
   // flipDirection: "next" or "previous".
@@ -123,6 +124,7 @@ function App() {
   const [newAlbumTitle, setNewAlbumTitle] = useState("");
   const [newAlbumDescription, setNewAlbumDescription] = useState("");
   const [selectedFile, setSelectedFile] = useState(null);
+  const [selectedCoverFile, setSelectedCoverFile] = useState(null);
   const [caption, setCaption] = useState("");
 
   // Loads every album (with photo count and cover) and stores it in state.
@@ -144,6 +146,24 @@ function App() {
     }
 
     setAlbumPhotos(data);
+    return data;
+  }
+
+  // Uploads a dedicated cover image and returns the cover fields from the backend.
+  async function uploadCoverImage(albumId, file) {
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const response = await fetch(`${API_URL}/albums/${albumId}/cover`, {
+      method: "POST",
+      body: formData,
+    });
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.detail || "Cover upload failed.");
+    }
+
     return data;
   }
 
@@ -176,6 +196,8 @@ function App() {
     setAlbumPhotos([]);
     setReaderMode("cover");
     setShowUploadPanel(false);
+    setShowCoverPanel(false);
+    setSelectedCoverFile(null);
     setIsOpeningAlbum(false);
     setMessage("");
   }
@@ -186,37 +208,90 @@ function App() {
     if (file) setSelectedFile(file);
   }
 
+  // Remembers the image selected as an album's dedicated cover.
+  function handleCoverFileChange(event) {
+    const file = event.target.files[0];
+    if (file) setSelectedCoverFile(file);
+  }
+
   // Sends the new album form to the backend. On success the new (empty) album is added
   // to the top of the shelf and opened straight away.
   async function createAlbum(event) {
     event.preventDefault();
     if (!newAlbumTitle.trim()) return;
 
-    const response = await fetch(`${API_URL}/albums`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: newAlbumTitle,
-        description: newAlbumDescription,
-      }),
-    });
+    try {
+      const response = await fetch(`${API_URL}/albums`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: newAlbumTitle,
+          description: newAlbumDescription,
+        }),
+      });
 
-    const createdAlbum = await response.json();
+      const createdAlbum = await response.json();
 
-    if (!response.ok) {
-      setMessage(createdAlbum.detail || "Could not create album.");
+      if (!response.ok) {
+        setMessage(createdAlbum.detail || "Could not create album.");
+        return;
+      }
+
+      let albumToOpen = createdAlbum;
+      if (selectedCoverFile) {
+        const cover = await uploadCoverImage(
+          createdAlbum.id,
+          selectedCoverFile,
+        );
+        albumToOpen = { ...createdAlbum, ...cover };
+      }
+
+      setAlbums((currentAlbums) => [albumToOpen, ...currentAlbums]);
+      setNewAlbumTitle("");
+      setNewAlbumDescription("");
+      setSelectedCoverFile(null);
+      setSelectedAlbum(albumToOpen);
+      setAlbumPhotos([]);
+      setReaderMode("cover");
+      setCurrentSpreadIndex(0);
+      setIsCreatingAlbum(false);
+      setScreen("reader");
+    } catch (error) {
+      setMessage(error.message || "Could not create album.");
+    }
+  }
+
+  // Uploads a new dedicated cover for the album currently being read.
+  async function uploadCover(event) {
+    event.preventDefault();
+
+    if (!selectedCoverFile || !selectedAlbum) {
+      setMessage("Please choose a cover image first.");
       return;
     }
 
-    setAlbums((currentAlbums) => [createdAlbum, ...currentAlbums]);
-    setNewAlbumTitle("");
-    setNewAlbumDescription("");
-    setSelectedAlbum(createdAlbum);
-    setAlbumPhotos([]);
-    setReaderMode("cover");
-    setCurrentSpreadIndex(0);
-    setIsCreatingAlbum(false);
-    setScreen("reader");
+    try {
+      const cover = await uploadCoverImage(
+        selectedAlbum.id,
+        selectedCoverFile,
+      );
+      const updatedAlbum = { ...selectedAlbum, ...cover };
+
+      setSelectedAlbum(updatedAlbum);
+      setAlbums((currentAlbums) =>
+        currentAlbums.map((album) =>
+          album.id === selectedAlbum.id ? { ...album, ...cover } : album,
+        ),
+      );
+      setSelectedCoverFile(null);
+      setShowCoverPanel(false);
+      setMessage("Cover image updated.");
+
+      const fileInput = document.querySelector("#album-cover-input");
+      if (fileInput) fileInput.value = "";
+    } catch (error) {
+      setMessage(error.message || "Cover upload failed.");
+    }
   }
 
   // Uploads the chosen image plus caption to the current album using multipart form data,
@@ -370,10 +445,15 @@ function App() {
   }
 
   // Keyboard shortcuts while reading: left/right arrows flip pages, Escape goes back
-  // to the shelf. Ignored while typing in a form field or when the upload panel is open.
+  // to the shelf. Ignored while typing in a form field or when an upload panel is open.
   useEffect(() => {
     function handleKeyboard(event) {
-      if (screen !== "reader" || readerMode !== "pages" || showUploadPanel) {
+      if (
+        screen !== "reader" ||
+        readerMode !== "pages" ||
+        showUploadPanel ||
+        showCoverPanel
+      ) {
         return;
       }
 
@@ -388,7 +468,15 @@ function App() {
 
     window.addEventListener("keydown", handleKeyboard);
     return () => window.removeEventListener("keydown", handleKeyboard);
-  }, [screen, readerMode, showUploadPanel, currentSpreadIndex, albumPhotos.length, isFlipping]);
+  }, [
+    screen,
+    readerMode,
+    showUploadPanel,
+    showCoverPanel,
+    currentSpreadIndex,
+    albumPhotos.length,
+    isFlipping,
+  ]);
 
   // Values derived from state on every render.
   const totalSpreads = Math.ceil(albumPhotos.length / 2);
@@ -452,6 +540,28 @@ function App() {
           </section>
         )}
 
+        {/* Cover form, visible after clicking the cover-image link below the book. */}
+        {showCoverPanel && (
+          <section className="reader-upload-panel">
+            <form onSubmit={uploadCover}>
+              <label htmlFor="album-cover-input" className="file-label">
+                {selectedCoverFile
+                  ? selectedCoverFile.name
+                  : "Choose a cover image"}
+              </label>
+              <input
+                id="album-cover-input"
+                type="file"
+                accept="image/*"
+                onChange={handleCoverFileChange}
+              />
+              <button className="primary-button" type="submit">
+                Save cover image
+              </button>
+            </form>
+          </section>
+        )}
+
         {/* Main area: shows one of three things depending on the book's state */}
         <main className="reader-main">
           {/* 1) Closed book: cover on top of a preview of the first spread, plus action buttons */}
@@ -467,7 +577,16 @@ function App() {
                     />
                   </div>
 
-                  <div className={`reader-cover ${isOpeningAlbum ? "is-opening" : ""}`}>
+                  <div
+                    className={`reader-cover ${isOpeningAlbum ? "is-opening" : ""}`}
+                    style={
+                      selectedAlbum.cover_url
+                        ? {
+                            backgroundImage: `url("${selectedAlbum.cover_url}")`,
+                          }
+                        : undefined
+                    }
+                  >
                     <div className="reader-cover-shade" />
                     <div className="reader-cover-copy">
                       <span>INTERACTIVE PHOTO ALBUM</span>
@@ -621,6 +740,14 @@ function App() {
 
           {/* Status / error text */}
           {message && <p className="message">{message}</p>}
+
+          <button
+            type="button"
+            className="text-button cover-image-link"
+            onClick={() => setShowCoverPanel((visible) => !visible)}
+          >
+            {showCoverPanel ? "Close cover image form" : "Change cover image"}
+          </button>
         </main>
       </div>
     );
@@ -648,6 +775,7 @@ function App() {
             className="primary-button"
             onClick={() => {
               setIsCreatingAlbum(true);
+              setSelectedCoverFile(null);
               setMessage("");
             }}
           >
@@ -679,8 +807,26 @@ function App() {
                 value={newAlbumDescription}
                 onChange={(event) => setNewAlbumDescription(event.target.value)}
               />
+              <label htmlFor="new-album-cover-input" className="file-label">
+                {selectedCoverFile
+                  ? selectedCoverFile.name
+                  : "Choose a cover image (optional)"}
+              </label>
+              <input
+                id="new-album-cover-input"
+                type="file"
+                accept="image/*"
+                onChange={handleCoverFileChange}
+              />
               <div className="form-actions">
-                <button type="button" className="secondary-button" onClick={() => setIsCreatingAlbum(false)}>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    setIsCreatingAlbum(false);
+                    setSelectedCoverFile(null);
+                  }}
+                >
                   Cancel
                 </button>
                 <button className="primary-button" type="submit">

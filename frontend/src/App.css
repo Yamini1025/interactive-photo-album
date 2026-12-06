@@ -662,6 +662,10 @@ input[type="file"] {
   text-align: center;
 }
 
+.cover-image-link {
+  margin-top: 12px;
+}
+
 /* Phone layout for the shelf and reader headers (screens up to 720px wide) */
 @media (max-width: 720px) {
   .shelf-header {

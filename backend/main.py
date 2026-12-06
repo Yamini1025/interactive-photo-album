@@ -78,7 +78,8 @@ def home():
 
 
 # GET /albums - every album, newest first, with extra info for the shelf:
-# photo_count (how many photos it holds) and cover_url (its first photo, if any).
+# photo_count (how many photos it holds) and cover_url (its dedicated cover, or its
+# first photo when no dedicated cover has been selected).
 @app.get("/albums")
 def get_albums():
     connection = get_connection()
@@ -93,12 +94,15 @@ def get_albums():
             albums.description,
             albums.created_at,
             COUNT(photos.id) AS photo_count,
-            (
-                SELECT p.filename
-                FROM photos p
-                WHERE p.album_id = albums.id
-                ORDER BY p.id
-                LIMIT 1
+            COALESCE(
+                albums.cover_filename,
+                (
+                    SELECT p.filename
+                    FROM photos p
+                    WHERE p.album_id = albums.id
+                    ORDER BY p.id
+                    LIMIT 1
+                )
             ) AS cover_filename
         FROM albums
         LEFT JOIN photos ON photos.album_id = albums.id
@@ -194,16 +198,21 @@ def delete_album(album_id: int):
     cursor = connection.cursor()
     cursor.execute("SELECT filename FROM photos WHERE album_id = ?", (album_id,))
     filenames = [row[0] for row in cursor.fetchall()]
+    photo_count = len(filenames)
+    cursor.execute("SELECT cover_filename FROM albums WHERE id = ?", (album_id,))
+    cover_filename = cursor.fetchone()[0]
+    if cover_filename:
+        filenames.append(cover_filename)
 
     cursor.execute("DELETE FROM photos WHERE album_id = ?", (album_id,))
     cursor.execute("DELETE FROM albums WHERE id = ?", (album_id,))
     connection.commit()
     connection.close()
 
-    for filename in filenames:
+    for filename in set(filenames):
         delete_upload_file(filename)
 
-    return {"ok": True, "deleted_photos": len(filenames)}
+    return {"ok": True, "deleted_photos": photo_count}
 
 
 # DELETE /albums/{id}/photos/{photo_id} - remove a single page. Matching on both ids
@@ -269,6 +278,47 @@ async def save_photo(album_id: int, file: UploadFile, caption: str):
     }
 
 
+# Shared logic for storing an album cover: validate that it is an image, save it under
+# a random name, replace the album's previous dedicated cover, and return its URL.
+async def save_cover(album_id: int, file: UploadFile):
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only image files are allowed",
+        )
+
+    file_extension = Path(file.filename or "").suffix
+    new_filename = f"{uuid4()}{file_extension}"
+    file_location = UPLOAD_DIR / new_filename
+    file_contents = await file.read()
+
+    with open(file_location, "wb") as image_file:
+        image_file.write(file_contents)
+
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute(
+        "SELECT cover_filename FROM albums WHERE id = ?",
+        (album_id,),
+    )
+    old_cover = cursor.fetchone()[0]
+
+    cursor.execute(
+        "UPDATE albums SET cover_filename = ? WHERE id = ?",
+        (new_filename, album_id),
+    )
+    connection.commit()
+    connection.close()
+
+    if old_cover:
+        delete_upload_file(old_cover)
+
+    return {
+        "cover_filename": new_filename,
+        "cover_url": photo_url(new_filename),
+    }
+
+
 # POST /albums/{id}/photos - upload an image (+ optional caption) into an album.
 @app.post("/albums/{album_id}/photos")
 async def upload_album_photo(
@@ -280,6 +330,18 @@ async def upload_album_photo(
         raise HTTPException(status_code=404, detail="Album not found")
 
     return await save_photo(album_id, file, caption)
+
+
+# POST /albums/{id}/cover - upload or replace the album's dedicated cover image.
+@app.post("/albums/{album_id}/cover")
+async def upload_album_cover(
+    album_id: int,
+    file: UploadFile = File(...),
+):
+    if not album_exists(album_id):
+        raise HTTPException(status_code=404, detail="Album not found")
+
+    return await save_cover(album_id, file)
 
 
 # Kept for compatibility with the earlier version of the frontend.
