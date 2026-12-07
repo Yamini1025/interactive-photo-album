@@ -10,7 +10,7 @@ swings open), turn pages forwards and backwards, and delete pages or whole album
 ## What you need installed
 
 | Tool |  Used for |
-|------|---------|----------|
+|------|-------|
 | Python | running the back end |
 | pip | installing the Python packages |
 | Node.js + npm | running the front end |
