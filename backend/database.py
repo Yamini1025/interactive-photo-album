@@ -24,17 +24,31 @@ def initialize_database():
     connection = get_connection()
     cursor = connection.cursor()
 
-    # albums table: one row per album (a title, an optional description and the time it was made).
+    # albums table: one row per album (a title, an optional description, optional
+    # front/back cover images, and the time it was made).
     cursor.execute(
         """
         CREATE TABLE IF NOT EXISTS albums (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title TEXT NOT NULL,
             description TEXT DEFAULT '',
+            cover_filename TEXT,
+            back_cover_filename TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
         """
     )
+
+    # Migration for existing databases: add the dedicated cover-image column without
+    # disturbing albums that were created before cover images were supported.
+    cursor.execute("PRAGMA table_info(albums)")
+    album_columns = {row[1] for row in cursor.fetchall()}
+    if "cover_filename" not in album_columns:
+        cursor.execute("ALTER TABLE albums ADD COLUMN cover_filename TEXT")
+    if "back_cover_filename" not in album_columns:
+        cursor.execute(
+            "ALTER TABLE albums ADD COLUMN back_cover_filename TEXT"
+        )
 
     # photos table: one row per page. album_id links a photo to its album, and deleting an
     # album automatically deletes its photos (ON DELETE CASCADE). filename is the name of the
